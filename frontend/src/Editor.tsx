@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { furniture, openings } from "./plan";
+
 interface Room { name: string; x: number; y: number; w: number; h: number }
 const room = (name: string, x: number, y: number, w: number, h: number): Room => ({ name, x, y, w, h });
 const TEMPLATES: Record<string, Room[]> = {
@@ -41,11 +43,12 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
   const [busy, setBusy] = useState(false);
   const [plans, setPlans] = useState<{ understood: string; source: string; notes: string[]; options: { label: string; area: number; fits: boolean | null; rooms: Room[] }[] } | null>(null);
 
-  function apply(next: Room[]) {
-    replace(next);
+  function fit(next: Room[]) {
+    if (!next.length) return setView({ x: -1.5, y: -1.5, w: 22 });
     const right = Math.max(...next.map((r) => r.x + r.w)), bottom = Math.max(...next.map((r) => r.y + r.h));
     setView({ x: -1.5, y: -1.5, w: Math.max(right + 3, (bottom + 3) / ratio) });
   }
+  function apply(next: Room[]) { replace(next); fit(next); }
   async function generate() {
     setBusy(true); setError("");
     const res = await fetch("/api/designs/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idea }) }).catch(() => null);
@@ -140,6 +143,23 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
     const c = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
     return c.map((a, i) => [a, c[(i + 1) % 4]]);
   }).sort((a, b) => a[0][0] + a[0][1] + a[1][0] + a[1][1] - (b[0][0] + b[0][1] + b[1][0] + b[1][1]));
+  const gaps = openings(rooms);
+  const items = rooms.flatMap(furniture);
+  const flat = (a: number[], b: number[], low: number, high: number) => [iso(a[0], a[1], low), iso(b[0], b[1], low), iso(b[0], b[1], high), iso(a[0], a[1], high)].join(" ");
+  const faces = [
+    ...walls.map(([a, b]) => ({ d: (a[0] + a[1] + b[0] + b[1]) / 2, points: flat(a, b, 0, 1.2), fill: a[1] === b[1] ? "#ffffffaa" : "#c9c9c4aa" })),
+    ...gaps.map(({ a, b, door }) => ({ d: (a[0] + a[1] + b[0] + b[1]) / 2 + 0.01, points: flat(a, b, door ? 0 : 0.4, door ? 1 : 0.95), fill: door ? "#7a5230" : "#8cc8ee" })),
+    ...items.flatMap((f) => {
+      const d = f.x + f.y + (f.w + f.h) / 2, x2 = f.x + f.w, y2 = f.y + f.h;
+      return [
+        { d, points: flat([f.x, y2], [x2, y2], 0, f.z), fill: f.color },
+        { d, points: flat([x2, f.y], [x2, y2], 0, f.z), fill: f.color },
+        { d: d + 0.001, points: [iso(f.x, f.y, f.z), iso(x2, f.y, f.z), iso(x2, y2, f.z), iso(f.x, y2, f.z)].join(" "), fill: f.color }];
+    }),
+  ].sort((a, b) => a.d - b.d);
+  const spots = rooms.flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]);
+  const us = spots.map((p) => (p[0] - p[1]) * 0.866), vs = spots.map((p) => (p[0] + p[1]) * 0.5);
+  const fit3d = spots.length ? `${Math.min(...us) - 1} ${Math.min(...vs) - 2} ${Math.max(...us) - Math.min(...us) + 2} ${Math.max(...vs) - Math.min(...vs) + 3}` : "0 0 20 14";
   const vh = view.w * ratio, step = view.w > 40 ? 5 : 1, font = view.w * 0.011;
   const ticks = (from: number, size: number) => Array.from({ length: Math.ceil(size / step) + 1 }, (_, i) => (Math.ceil(from / step) + i) * step);
 
@@ -164,9 +184,9 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
         </nav>
         <div ref={area} className="relative min-w-0 flex-1 bg-white">
           {three ? (
-            <svg viewBox="-13 -2 32 20" className="absolute inset-0 h-full w-full" role="img" aria-label="3D view of the plan">
+            <svg viewBox={fit3d} className="absolute inset-0 h-full w-full" role="img" aria-label="3D view of the plan">
               {rooms.map((r, i) => <polygon key={i} fill="#d9b98c" points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
-              {walls.map(([a, b], i) => <polygon key={i} fill={a[1] === b[1] ? "#ffffffcc" : "#c9c9c4cc"} stroke="#111" strokeWidth="0.04" points={[iso(a[0], a[1]), iso(b[0], b[1]), iso(b[0], b[1], 1.2), iso(a[0], a[1], 1.2)].join(" ")} />)}
+              {faces.map((f, i) => <polygon key={i} points={f.points} fill={f.fill} stroke="#222" strokeWidth="0.025" />)}
               {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
             </svg>
           ) : (
@@ -181,6 +201,15 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
                     <tspan x={r.x + r.w / 2} dy="0.45">{r.w} × {r.h} m</tspan></text>
                 </g>
               ))}
+              <g pointerEvents="none">
+                {items.map((f, i) => <rect key={i} x={f.x} y={f.y} width={f.w} height={f.h} fill={f.color} fillOpacity="0.45" stroke="#333" strokeWidth="0.025" />)}
+                {gaps.map(({ a, b, door }, i) => door ? (
+                  <g key={i} fill="none" stroke="#333" strokeWidth="0.03">
+                    <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#fff" strokeWidth="0.18" />
+                    <path d={a[1] === b[1] ? `M${a} v0.9 A0.9 0.9 0 0 0 ${b}` : `M${a} h0.9 A0.9 0.9 0 0 1 ${b}`} />
+                  </g>
+                ) : <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#4aa3df" strokeWidth="0.14" />)}
+              </g>
               <g fontSize={font} fill="#555" pointerEvents="none">
                 <rect x={view.x} y={view.y} width={view.w} height={font * 2} fill="#f0f0ec" />
                 <rect x={view.x} y={view.y} width={font * 3} height={vh} fill="#f0f0ec" />
@@ -192,12 +221,12 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
           {!three && <div className="absolute bottom-3 right-3 flex gap-1">
             <button className={button} aria-label="Zoom in" onClick={() => zoom(1 / 1.25)}>+</button>
             <button className={button} aria-label="Zoom out" onClick={() => zoom(1.25)}>−</button>
-            <button className={button} onClick={() => setView({ x: -1.5, y: -1.5, w: 22 })}>Reset</button>
+            <button className={button} onClick={() => fit(rooms)}>Fit plan</button>
           </div>}
         </div>
         <aside className="w-60 shrink-0 overflow-auto border-l border-neutral-300 bg-white p-3">
           <h2 className="mb-1 font-semibold">Describe your idea</h2>
-          <textarea className="w-full border border-neutral-300 px-2 py-1" rows={3} maxLength={500} value={idea} aria-label="Your idea" placeholder="3BHK with study and parking on a 30x40 ft plot" onChange={(e) => setIdea(e.target.value)} />
+          <textarea className="w-full border border-neutral-300 px-2 py-1" rows={3} maxLength={500} value={idea} aria-label="Your idea" placeholder="3BHK with garden, or office for 20 employees" onChange={(e) => setIdea(e.target.value)} />
           <button className="mb-2 w-full bg-[#e8501f] py-1.5 font-semibold disabled:opacity-40" disabled={busy || idea.trim().length < 3} onClick={generate}>{busy ? "Planning…" : "Generate plans"}</button>
           {plans && <div className="mb-4">
             <p className="mb-1 text-xs">Understood ({plans.source}): {plans.understood}</p>

@@ -19,3 +19,20 @@ def test_idea_to_plans(monkeypatch):
                 x0, y0, x1, y1 = shape.bounds
                 assert max(x1 - x0, y1 - y0) / min(x1 - x0, y1 - y0) < 2
                 assert shape.intersection(named["PASSAGE"]).length > 0.7  # reachable
+
+
+def test_commercial_and_garden(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    for idea, room in (("office for 20 employees", "OPEN OFFICE"), ("restaurant with 40 seats", "DINING"),
+                       ("retail shop", "SALES FLOOR"), ("dental clinic", "WAITING"),
+                       ("2bhk with garden", "GARDEN")):
+        names = [r["name"] for r in generate(idea)["options"][1]["rooms"]]
+        assert room in names, idea
+
+
+def test_commercial_rooms_are_not_thin_strips(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    for idea in ("office for 20 employees", "restaurant with 40 seats", "dental clinic"):
+        for r in generate(idea)["options"][1]["rooms"]:
+            if r["name"] != "PASSAGE":
+                assert max(r["w"], r["h"]) / min(r["w"], r["h"]) < 3.6, (idea, r)
