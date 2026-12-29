@@ -4,6 +4,14 @@ Turning Engineering Drawings into Intelligent Data.
 DXF parsing, drawing viewer, room area estimates, assistant (LangGraph, optional Gemini),
 version comparison, PDF search and PDF/CSV/JSON reports. FastAPI, SQLite, React.
 
+## Screenshots
+
+### Revision comparison
+![Revision comparison](docs/compare.png)
+
+### Room analytics and reports
+![Room analytics](docs/analytics.png)
+
 ## Run on Windows (CMD)
 Backend:
 
