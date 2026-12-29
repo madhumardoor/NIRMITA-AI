@@ -25,20 +25,66 @@ function saved(): Room[] {
   try { return JSON.parse(localStorage.getItem("nirmita-draft") ?? "[]"); } catch { return []; }
 }
 
-export default function Editor({ onSave }: { onSave: (file: File) => void }) {
+export default function Editor({ onSave, onClose }: { onSave: (file: File) => void; onClose: () => void }) {
   const [rooms, setRooms] = useState<Room[]>(saved);
   const [past, setPast] = useState<Room[][]>([]);
   const [picked, setPicked] = useState(-1);
+  const [tool, setTool] = useState<"select" | "room">("select");
   const [three, setThree] = useState(false);
+  const [view, setView] = useState({ x: -1.5, y: -1.5, w: 22 });
+  const [ratio, setRatio] = useState(0.6);
   const [text, setText] = useState("");
   const [name, setName] = useState("my-plan");
   const [error, setError] = useState("");
-  const drag = useRef<{ x: number; y: number; start: Room; i: number; draw: boolean } | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [idea, setIdea] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [plans, setPlans] = useState<{ understood: string; source: string; notes: string[]; options: { label: string; area: number; fits: boolean | null; rooms: Room[] }[] } | null>(null);
+
+  function apply(next: Room[]) {
+    replace(next);
+    const right = Math.max(...next.map((r) => r.x + r.w)), bottom = Math.max(...next.map((r) => r.y + r.h));
+    setView({ x: -1.5, y: -1.5, w: Math.max(right + 3, (bottom + 3) / ratio) });
+  }
+  async function generate() {
+    setBusy(true); setError("");
+    const res = await fetch("/api/designs/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idea }) }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setError("Could not generate plans. Check the backend and write at least 3 characters.");
+    const body = await res.json();
+    setPlans(body);
+    apply(body.options[1].rooms);
+  }
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; start?: Room; i: number; draw: boolean; moved: boolean } | null>(null);
+
   useEffect(() => { try { localStorage.setItem("nirmita-draft", JSON.stringify(rooms)); } catch { /* optional */ } }, [rooms]);
+  useEffect(() => {
+    const watch = new ResizeObserver(([e]) => setRatio(e.contentRect.height / e.contentRect.width || 0.6));
+    watch.observe(area.current!);
+    return () => watch.disconnect();
+  }, []);
 
   const remember = () => setPast((p) => [...p.slice(-50), rooms]);
   const replace = (next: Room[]) => { remember(); setRooms(next); setPicked(-1); };
   const change = (patch: Partial<Room>) => { remember(); setRooms(rooms.map((r, i) => (i === picked ? { ...r, ...patch } : r))); };
+  const undo = () => { if (past.length) { setRooms(past[past.length - 1]); setPast(past.slice(0, -1)); setPicked(-1); } };
+  const remove = () => { if (rooms[picked]) replace(rooms.filter((_, i) => i !== picked)); };
+  const zoom = (k: number) => setView((v) => {
+    const w = Math.min(120, Math.max(5, v.w * k));
+    return { x: v.x + (v.w - w) / 2, y: v.y + ((v.w - w) * ratio) / 2, w };
+  });
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+      else if (e.key === "Delete" || e.key === "Backspace") remove();
+      else if (e.key === "v") setTool("select");
+      else if (e.key === "r") setTool("room");
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
 
   function point(e: PointerEvent<SVGSVGElement>) {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.getScreenCTM()!.inverse());
@@ -46,22 +92,35 @@ export default function Editor({ onSave }: { onSave: (file: File) => void }) {
   }
   function down(e: PointerEvent<SVGSVGElement>) {
     const p = point(e), hit = (e.target as SVGElement).dataset.i;
-    const i = hit === undefined ? rooms.length : Number(hit);
-    const start = hit === undefined ? room("ROOM", p.x, p.y, 0.25, 0.25) : rooms[i];
-    remember();
-    if (hit === undefined) setRooms([...rooms, start]);
-    drag.current = { ...p, start, i, draw: hit === undefined };
-    setPicked(i);
+    const draw = tool === "room";
+    const i = draw ? rooms.length : hit === undefined ? -1 : Number(hit);
+    drag.current = { ...p, cx: e.clientX, cy: e.clientY, i, draw, moved: false, start: draw ? room("ROOM", p.x, p.y, 0, 0) : rooms[i] };
+    setPicked(draw ? -1 : i);
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function move(e: PointerEvent<SVGSVGElement>) {
     const d = drag.current;
     if (!d) return;
-    const p = point(e);
+    if (!d.start) { // dragging empty space pans the sheet
+      const k = view.w / e.currentTarget.clientWidth;
+      const dx = (e.clientX - d.cx) * k, dy = (e.clientY - d.cy) * k;
+      d.cx = e.clientX; d.cy = e.clientY;
+      return setView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
+    }
+    const p = point(e), s = d.start;
     const next = d.draw
-      ? { ...d.start, x: Math.min(d.x, p.x), y: Math.min(d.y, p.y), w: Math.abs(p.x - d.x) || 0.25, h: Math.abs(p.y - d.y) || 0.25 }
-      : { ...d.start, x: d.start.x + p.x - d.x, y: d.start.y + p.y - d.y };
-    setRooms((all) => all.map((r, i) => (i === d.i ? next : r)));
+      ? { ...s, x: Math.min(d.x, p.x), y: Math.min(d.y, p.y), w: Math.abs(p.x - d.x), h: Math.abs(p.y - d.y) }
+      : { ...s, x: s.x + p.x - d.x, y: s.y + p.y - d.y };
+    if (!d.moved) {
+      if (p.x === d.x && p.y === d.y) return;
+      d.moved = true; remember();
+    }
+    setRooms((all) => (d.i < all.length ? all.map((r, i) => (i === d.i ? next : r)) : [...all, next]));
+    setPicked(d.i);
+  }
+  function up() {
+    if (drag.current?.draw) setRooms((all) => all.filter((r) => r.w > 0 && r.h > 0));
+    drag.current = null;
   }
 
   async function exportDxf(download: boolean) {
@@ -75,58 +134,92 @@ export default function Editor({ onSave }: { onSave: (file: File) => void }) {
   }
 
   const sel = rooms[picked];
-  const button = "border border-neutral-900 bg-white px-3 py-1 disabled:opacity-40";
+  const button = "border border-neutral-300 bg-white px-3 py-1.5 hover:border-neutral-900 disabled:opacity-40";
+  const side = (on: boolean) => `w-full px-1 py-3 text-xs disabled:opacity-30 ${on ? "bg-[#e8501f] font-semibold text-black" : "hover:bg-neutral-700"}`;
   const walls = rooms.flatMap((r) => {
     const c = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
     return c.map((a, i) => [a, c[(i + 1) % 4]]);
   }).sort((a, b) => a[0][0] + a[0][1] + a[1][0] + a[1][1] - (b[0][0] + b[0][1] + b[1][0] + b[1][1]));
+  const vh = view.w * ratio, step = view.w > 40 ? 5 : 1, font = view.w * 0.011;
+  const ticks = (from: number, size: number) => Array.from({ length: Math.ceil(size / step) + 1 }, (_, i) => (Math.ceil(from / step) + i) * step);
 
   return (
-    <div className="h-full overflow-auto bg-white p-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        {Object.entries(TEMPLATES).map(([label, t]) => <button key={label} className={button} onClick={() => replace(t)}>{label}</button>)}
-        <button className={button} onClick={() => setThree(!three)}>{three ? "2D plan" : "3D view"}</button>
-        <button className={button} disabled={!past.length} onClick={() => { setRooms(past[past.length - 1]); setPast(past.slice(0, -1)); setPicked(-1); }}>Undo</button>
-        <button className={button} disabled={!rooms.length} onClick={() => replace([])}>Clear</button>
-        <b className="ml-auto">{rooms.length} rooms, {rooms.reduce((n, r) => n + r.w * r.h, 0).toFixed(2)} m²</b>
-      </div>
-      <form className="mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const made = fromText(text); if (made.length) replace(made); else setError("Write sizes like: living 5x4, kitchen 3x4"); }}>
-        <input className="flex-1 border border-neutral-400 px-2 py-1" value={text} aria-label="Rooms to create" placeholder="Quick layout: living 5x4, kitchen 3x4, bedroom 4x3.5" onChange={(e) => setText(e.target.value)} />
-        <button className={button}>Create layout</button>
-      </form>
-      {three ? (
-        <svg viewBox="-13 -2 32 20" className="w-full border border-neutral-300 bg-[#f6f6f3]" role="img" aria-label="3D view of the plan">
-          {rooms.map((r, i) => <polygon key={i} fill="#d9b98c" points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
-          {walls.map(([a, b], i) => <polygon key={i} fill={a[1] === b[1] ? "#ffffffcc" : "#c9c9c4cc"} stroke="#111" strokeWidth="0.04" points={[iso(a[0], a[1]), iso(b[0], b[1]), iso(b[0], b[1], 1.2), iso(a[0], a[1], 1.2)].join(" ")} />)}
-          {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
-        </svg>
-      ) : (
-        <svg viewBox="0 0 20 14" className="w-full cursor-crosshair touch-none border border-neutral-300" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
-          <defs><pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#ddd" strokeWidth="0.02" /></pattern></defs>
-          <rect width="20" height="14" fill="url(#grid)" pointerEvents="none" />
-          {rooms.map((r, i) => (
-            <g key={i}>
-              <rect data-i={i} x={r.x} y={r.y} width={r.w} height={r.h} className="cursor-move" fill={i === picked ? "#e8501f33" : "#d9b98c55"} stroke="#111" strokeWidth="0.1" />
-              <text x={r.x + r.w / 2} y={r.y + r.h / 2} fontSize="0.32" textAnchor="middle" pointerEvents="none">{r.name}
-                <tspan x={r.x + r.w / 2} dy="0.45">{r.w} × {r.h} m</tspan></text>
-            </g>
-          ))}
-        </svg>
-      )}
-      <p className="my-2 text-neutral-600">Drag on empty space to draw a room. Drag a room to move it. Each square is 1 m.</p>
-      {sel && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          <input className="border border-neutral-400 px-2" value={sel.name} maxLength={60} aria-label="Room name" onChange={(e) => change({ name: e.target.value })} />
-          {(["w", "h"] as const).map((k) => <label key={k}>{k === "w" ? "Width" : "Depth"} <input type="number" min="0.25" max="100" step="0.25" className="w-20 border border-neutral-400 px-1" value={sel[k]} onChange={(e) => Number(e.target.value) > 0 && change({ [k]: Number(e.target.value) })} /></label>)}
-          <button className={button} onClick={() => replace(rooms.filter((_, i) => i !== picked))}>Delete room</button>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <input className="border border-neutral-400 px-2" value={name} maxLength={80} aria-label="Plan name" onChange={(e) => setName(e.target.value)} />
-        <button className="bg-neutral-900 px-4 py-1 text-white disabled:opacity-40" disabled={!rooms.length} onClick={() => exportDxf(false)}>Save to project</button>
+    <div className="fixed inset-0 z-40 flex flex-col bg-[#f6f6f3]">
+      <header className="flex flex-wrap items-center gap-2 border-b-4 border-[#e8501f] bg-white px-3 py-2">
+        <button className={button} onClick={onClose}>← Back</button>
+        <b className="mr-4">Floor plan designer</b>
+        <input className="border border-neutral-300 px-2 py-1.5" value={name} maxLength={80} aria-label="Plan name" onChange={(e) => setName(e.target.value)} />
+        <span className="ml-auto">{rooms.length} rooms, {rooms.reduce((n, r) => n + r.w * r.h, 0).toFixed(2)} m²</span>
         <button className={button} disabled={!rooms.length} onClick={() => exportDxf(true)}>Download DXF</button>
+        <button className="bg-neutral-900 px-4 py-1.5 text-white disabled:opacity-40" disabled={!rooms.length} onClick={() => exportDxf(false)}>Save to project</button>
+      </header>
+      {error && <p role="alert" className="bg-red-700 px-3 py-1 text-white">{error}</p>}
+      <div className="flex min-h-0 flex-1">
+        <nav className="w-16 shrink-0 bg-neutral-900 text-white">
+          <button className={side(tool === "select")} onClick={() => { setTool("select"); setThree(false); }}>↖<br />Select</button>
+          <button className={side(tool === "room")} onClick={() => { setTool("room"); setThree(false); }}>▭<br />Room</button>
+          <button className={side(false)} disabled={!past.length} onClick={undo}>↶<br />Undo</button>
+          <button className={side(false)} disabled={!sel} onClick={remove}>✕<br />Delete</button>
+          <button className={side(three)} onClick={() => setThree(!three)}>◇<br />3D</button>
+        </nav>
+        <div ref={area} className="relative min-w-0 flex-1 bg-white">
+          {three ? (
+            <svg viewBox="-13 -2 32 20" className="absolute inset-0 h-full w-full" role="img" aria-label="3D view of the plan">
+              {rooms.map((r, i) => <polygon key={i} fill="#d9b98c" points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
+              {walls.map(([a, b], i) => <polygon key={i} fill={a[1] === b[1] ? "#ffffffcc" : "#c9c9c4cc"} stroke="#111" strokeWidth="0.04" points={[iso(a[0], a[1]), iso(b[0], b[1]), iso(b[0], b[1], 1.2), iso(a[0], a[1], 1.2)].join(" ")} />)}
+              {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
+            </svg>
+          ) : (
+            <svg viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} className={`absolute inset-0 h-full w-full touch-none select-none ${tool === "room" ? "cursor-crosshair" : "cursor-grab"}`}
+              onPointerDown={down} onPointerMove={move} onPointerUp={up} onWheel={(e) => zoom(e.deltaY > 0 ? 1.1 : 1 / 1.1)}>
+              <defs><pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#e4e4e0" strokeWidth="0.02" /></pattern></defs>
+              <rect x={view.x} y={view.y} width={view.w} height={vh} fill="url(#grid)" />
+              {rooms.map((r, i) => (
+                <g key={i}>
+                  <rect data-i={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={i === picked ? "#e8501f33" : "#d9b98c55"} stroke="#111" strokeWidth="0.12" />
+                  <text x={r.x + r.w / 2} y={r.y + r.h / 2} fontSize="0.32" textAnchor="middle" pointerEvents="none">{r.name}
+                    <tspan x={r.x + r.w / 2} dy="0.45">{r.w} × {r.h} m</tspan></text>
+                </g>
+              ))}
+              <g fontSize={font} fill="#555" pointerEvents="none">
+                <rect x={view.x} y={view.y} width={view.w} height={font * 2} fill="#f0f0ec" />
+                <rect x={view.x} y={view.y} width={font * 3} height={vh} fill="#f0f0ec" />
+                {ticks(view.x, view.w).map((t) => <text key={t} x={t} y={view.y + font * 1.4} textAnchor="middle">{t}</text>)}
+                {ticks(view.y, vh).map((t) => <text key={t} x={view.x + font * 1.5} y={t + font / 3} textAnchor="middle">{t}</text>)}
+              </g>
+            </svg>
+          )}
+          {!three && <div className="absolute bottom-3 right-3 flex gap-1">
+            <button className={button} aria-label="Zoom in" onClick={() => zoom(1 / 1.25)}>+</button>
+            <button className={button} aria-label="Zoom out" onClick={() => zoom(1.25)}>−</button>
+            <button className={button} onClick={() => setView({ x: -1.5, y: -1.5, w: 22 })}>Reset</button>
+          </div>}
+        </div>
+        <aside className="w-60 shrink-0 overflow-auto border-l border-neutral-300 bg-white p-3">
+          <h2 className="mb-1 font-semibold">Describe your idea</h2>
+          <textarea className="w-full border border-neutral-300 px-2 py-1" rows={3} maxLength={500} value={idea} aria-label="Your idea" placeholder="3BHK with study and parking on a 30x40 ft plot" onChange={(e) => setIdea(e.target.value)} />
+          <button className="mb-2 w-full bg-[#e8501f] py-1.5 font-semibold disabled:opacity-40" disabled={busy || idea.trim().length < 3} onClick={generate}>{busy ? "Planning…" : "Generate plans"}</button>
+          {plans && <div className="mb-4">
+            <p className="mb-1 text-xs">Understood ({plans.source}): {plans.understood}</p>
+            {plans.options.map((o) => <button key={o.label} className={`${button} mb-1 w-full`} onClick={() => apply(o.rooms)}>{o.label}, {o.area} m²{o.fits === false && " (exceeds plot)"}</button>)}
+            {plans.notes.map((n) => <p key={n} className="text-xs text-amber-800">{n}</p>)}
+          </div>}
+          <h2 className="mb-1 font-semibold">Templates</h2>
+          {Object.entries(TEMPLATES).map(([label, t]) => <button key={label} className={`${button} mb-1 w-full`} onClick={() => replace(t)}>{label}</button>)}
+          <button className={`${button} w-full`} disabled={!rooms.length} onClick={() => replace([])}>Clear plan</button>
+          <form className="my-4" onSubmit={(e) => { e.preventDefault(); const made = fromText(text); setError(made.length ? "" : "Write sizes like: living 5x4, kitchen 3x4"); if (made.length) replace(made); }}>
+            <h2 className="mb-1 font-semibold">Quick layout</h2>
+            <input className="mb-1 w-full border border-neutral-300 px-2 py-1" value={text} aria-label="Rooms to create" placeholder="living 5x4, kitchen 3x4" onChange={(e) => setText(e.target.value)} />
+            <button className={`${button} w-full`}>Create</button>
+          </form>
+          <h2 className="mb-1 font-semibold">Selected room</h2>
+          {sel ? <>
+            <input className="mb-2 w-full border border-neutral-300 px-2 py-1" value={sel.name} maxLength={60} aria-label="Room name" onChange={(e) => change({ name: e.target.value })} />
+            {(["w", "h"] as const).map((k) => <label key={k} className="mb-1 flex justify-between">{k === "w" ? "Width (m)" : "Depth (m)"}<input type="number" min="0.25" max="100" step="0.25" className="w-20 border border-neutral-300 px-1" value={sel[k]} onChange={(e) => Number(e.target.value) > 0 && change({ [k]: Number(e.target.value) })} /></label>)}
+          </> : <p className="text-neutral-500">Click a room to edit it.</p>}
+          <p className="mt-4 text-xs text-neutral-500">V select, R draw room, Delete remove, Ctrl+Z undo. Scroll to zoom, drag empty space to pan.</p>
+        </aside>
       </div>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
     </div>
   );
 }

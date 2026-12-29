@@ -75,7 +75,7 @@ export default function App() {
           </label>
         </div>
       </header>
-      {message && <p role="alert" className="bg-red-700 px-4 py-2 text-white">{message}</p>}
+      {message && <p role="alert" className="relative z-50 bg-red-700 px-4 py-2 text-white">{message}</p>}
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[14rem_1fr_16rem]">
         <nav className="overflow-auto border-r border-neutral-300">
           {drawings.map((d) => (
@@ -87,7 +87,7 @@ export default function App() {
           {!drawings.length && <p className="p-3">No drawings yet. Upload a DXF to start.</p>}
         </nav>
         <section className="min-h-0">
-          {view === "Design" ? <Editor onSave={(file) => run(async () => {
+          {view === "Design" ? <Editor onClose={() => setView("Drawing")} onSave={(file) => run(async () => {
               const d = await uploadDrawing(file, project.trim() || "Demo");
               await refresh(); await show(d); setView("Drawing");
             })} />

@@ -5,6 +5,8 @@ import ezdxf
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
+from ..cad.generate import generate
+
 router = APIRouter(prefix="/api/designs")
 
 
@@ -39,3 +41,12 @@ def to_dxf(design: Design) -> Response:
     out = io.StringIO()
     doc.write(out)
     return Response(out.getvalue().encode("utf-8"), media_type="application/dxf")
+
+
+class Idea(BaseModel):
+    idea: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/generate")
+def from_idea(body: Idea) -> dict:
+    return generate(body.idea)
