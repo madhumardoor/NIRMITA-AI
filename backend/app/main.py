@@ -13,6 +13,7 @@ from .api.chat import router as chat_router
 from .api.phase5 import router as phase5_router
 from .api.reports import router as report_router
 from .api.impact import router as impact_router
+from .api.designs import router as design_router
 from .db import Base, engine
 
 Base.metadata.create_all(engine)  # migrations arrive when the schema first changes
@@ -22,6 +23,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
 app.include_router(router)
 app.include_router(report_router)
 app.include_router(impact_router)
+app.include_router(design_router)
 
 
 @app.middleware("http")

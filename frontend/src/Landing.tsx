@@ -1,4 +1,4 @@
-export default function Landing({ onOpen }: { onOpen: () => void }) {
+export default function Landing({ onOpen, onDesign }: { onOpen: () => void; onDesign: () => void }) {
   const features = [
     ["Revision impact", "Turns moved walls into area, perimeter and cost changes."],
     ["Evidence, not guesses", "Python calculates every number from the drawing’s own geometry."],
@@ -13,6 +13,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
             <h1 className="text-5xl font-semibold leading-tight">See what a drawing revision really changes.</h1>
             <p className="my-6 text-lg">Upload two DXF versions. Find the edits, measure the rooms and price the difference.</p>
             <button className="bg-neutral-900 px-6 py-3 text-white" onClick={onOpen}>Open workspace</button>
+            <button className="ml-3 bg-[#e8501f] px-6 py-3 font-semibold" onClick={onDesign}>Design a floor plan</button>
           </div>
           <svg viewBox="0 0 400 260" className="w-full" fill="none" stroke="#111" strokeWidth="2" role="img" aria-label="Floor plan with a revision cloud">
             <path d="M20 30H360V230H20Z M230 30V230 M20 140H120 M160 140H230" />
