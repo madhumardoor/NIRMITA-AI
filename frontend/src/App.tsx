@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { getEntities, listDrawings, uploadDrawing, type Drawing, type Entity } from "./api";
 import Analytics from "./Analytics";
 import Chat from "./Chat";
+import Impact from "./Impact";
+import Landing from "./Landing";
 import Compare from "./Compare";
 import Documents from "./Documents";
 import Viewer from "./Viewer";
@@ -14,6 +16,7 @@ export default function App() {
   const [project, setProject] = useState("Demo");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false);
   const [view, setView] = useState("Drawing");
 
   async function run(task: () => Promise<void>) {
@@ -41,13 +44,15 @@ export default function App() {
     return next;
   });
 
+  if (!started) return <Landing onOpen={() => setStarted(true)} />;
+
   return (
     <div className="flex min-h-screen flex-col lg:h-screen">
-      <header className="flex flex-wrap items-center gap-x-8 gap-y-2 border-b border-neutral-900 px-4 py-3">
+      <header className="flex flex-wrap items-center gap-x-8 gap-y-2 border-b-4 border-[#e8501f] bg-white px-4 py-3 text-neutral-900">
         <h1 className="text-lg font-semibold">NIRMITA AI</h1>
         {stats.map(([label, value]) => <span key={label}>{label} <b>{value}</b></span>)}
         <div className="flex gap-px border border-neutral-900 bg-neutral-900">
-          {["Drawing", "Analytics", "Assistant", "Compare", "Documents"].map((v) => (
+          {["Drawing", "Analytics", "Assistant", "Compare", "Impact", "Documents"].map((v) => (
             <button key={v} aria-pressed={view === v} onClick={() => setView(v)}
               className={`px-3 py-1 ${view === v ? "bg-neutral-900 text-white" : "bg-white"}`}>{v}</button>
           ))}
@@ -81,7 +86,8 @@ export default function App() {
           {!drawings.length && <p className="p-3">No drawings yet. Upload a DXF to start.</p>}
         </nav>
         <section className="min-h-0">
-          {open && view === "Compare" ? <Compare key={open.drawing.version_id} drawing={open.drawing} drawings={drawings} />
+          {open && view === "Impact" ? <Impact key={open.drawing.version_id} drawing={open.drawing} drawings={drawings} />
+            : open && view === "Compare" ? <Compare key={open.drawing.version_id} drawing={open.drawing} drawings={drawings} />
             : open && view === "Documents" ? <Documents key={open.drawing.project_id} projectId={open.drawing.project_id} />
             : open && view === "Assistant" ? <Chat key={open.drawing.version_id} versionId={open.drawing.version_id} />
             : open && view === "Analytics" ? <Analytics key={open.drawing.version_id} drawing={open.drawing} />

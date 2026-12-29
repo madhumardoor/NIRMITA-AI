@@ -44,7 +44,7 @@ def detect_rooms(entities: list[dict[str, Any]], unit: str | None) -> dict[str, 
         rooms.append({"name": ", ".join(labels[i]) or None, "layer": layer,
                       "area": round(poly.area * (k * k if k else 1), 3),
                       "perimeter": round(poly.length * (k or 1), 3),
-                      "contains_others": outer, "confidence": confidence})
+                      "contains_others": outer, "outline": [list(p) for p in poly.exterior.coords], "confidence": confidence})
 
     warnings = ["Rooms are estimated from closed outlines. Check them against the drawing."]
     if not k:
