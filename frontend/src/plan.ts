@@ -1,8 +1,17 @@
 // Doors, windows and furniture are derived from room shapes and names (display only).
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Item extends Box { z: number; color: string }
-export interface Opening { a: [number, number]; b: [number, number]; door: boolean }
+export interface Opening { a: [number, number]; b: [number, number]; door: boolean; main?: boolean }
 type Named = Box & { name: string };
+
+export function tint(name: string): string {
+  if (/BED|CABIN|CONSULT/.test(name)) return "#dbe2f1";
+  if (/BATH|TOILET/.test(name)) return "#d8e8ee";
+  if (/KITCHEN|PANTRY|DINING/.test(name)) return "#f6e6b8";
+  if (/GARDEN/.test(name)) return "#d3e8c9";
+  if (/PASSAGE|LOBBY|PARKING/.test(name)) return "#e6e6e2";
+  return "#f3dfc4";
+}
 
 export function openings(rooms: Named[]): Opening[] {
   const found: Opening[] = [];
@@ -20,6 +29,15 @@ export function openings(rooms: Named[]): Opening[] {
     };
     const add = (flat: boolean, at: number, mid: number, size: number, door: boolean) =>
       found.push({ door, a: flat ? [mid - size / 2, at] : [at, mid - size / 2], b: flat ? [mid + size / 2, at] : [at, mid + size / 2] });
+    let entrance = -1;
+    if (/RECEPTION|LIVING|SALES/.test(r.name) && !found.some((o) => o.door && o.main)) {
+      entrance = walls.findIndex((w) => !rooms.some((o) => o !== r && shared(o, w)));
+      if (entrance >= 0) {
+        const [flat, at, from, to] = walls[entrance];
+        add(flat, at, (from + to) / 2, 1.2, true);
+        found[found.length - 1].main = true;
+      }
+    }
     let done = /PASSAGE/.test(r.name);
     const main = rooms.filter((o) => /OPEN OFFICE|DINING|SALES|WAITING|LIVING/.test(o.name));
     for (const other of [...hubs, ...main, ...rooms]) {
@@ -31,7 +49,7 @@ export function openings(rooms: Named[]): Opening[] {
       }
     }
     if (/PASSAGE|LOBBY|BATH|TOILET|STORE/.test(r.name)) continue;
-    for (const wall of walls) {
+    for (const wall of walls.filter((_, i) => i !== entrance)) {
       const outside = !rooms.some((o) => o !== r && shared(o, wall));
       const length = wall[3] - wall[2];
       if (outside && length >= 2) add(wall[0], wall[1], (wall[2] + wall[3]) / 2, Math.min(1.5, length / 2), false);
@@ -54,7 +72,8 @@ export function furniture(r: Named): Item[] {
   if (/BED/.test(n)) { put(0.5, 0, 1.6, 2, 0.4, "#8fa9c4"); put(0, 1, 1.4, 0.6, 0.9, "#8a6a4a"); }
   else if (/LIVING|WAITING/.test(n)) { put(0, 0.5, 0.9, 2.2, 0.45, "#6f8f86"); put(0.45, 0.5, 0.7, 1.2, 0.25, "#8a6a4a"); }
   else if (/KITCHEN|PANTRY/.test(n)) { put(0, 0, r.w, 0.6, 0.7, "#9a9a94"); put(1, 1, 0.7, 0.7, 0.9, "#dfe3e6"); }
-  else if (/BATH|TOILET/.test(n)) { put(0, 0, 0.6, 0.5, 0.45, "#ffffff"); put(1, 1, 0.8, 1.4, 0.3, "#bfe0ea"); }
+  else if (/TOILET/.test(n)) { put(0.5, 1, 0.45, 0.65, 0.45, "#ffffff"); put(0, 0, 0.6, 0.4, 0.8, "#ffffff"); }
+  else if (/BATH/.test(n)) { put(0, 0, 0.6, 0.5, 0.45, "#ffffff"); put(1, 1, 0.8, 1.4, 0.3, "#bfe0ea"); }
   else if (/OPEN OFFICE/.test(n)) grid(1.2, 0.6, 0.8, "#8a6a4a");
   else if (/DINING/.test(n)) grid(0.9, 0.9, 0.8, "#8a6a4a");
   else if (/SALES/.test(n)) grid(0.5, 1.6, 1, "#9a9a94");

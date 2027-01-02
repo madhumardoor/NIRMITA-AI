@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-import { furniture, openings } from "./plan";
+import { furniture, openings, tint } from "./plan";
 
 interface Room { name: string; x: number; y: number; w: number; h: number }
 const room = (name: string, x: number, y: number, w: number, h: number): Room => ({ name, x, y, w, h });
@@ -165,7 +165,7 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#f6f6f3]">
-      <header className="flex flex-wrap items-center gap-2 border-b-4 border-[#e8501f] bg-white px-3 py-2">
+      <header className="flex flex-wrap items-center gap-2 border-b-4 border-[#e8501f] bg-white px-3 py-2 shadow-md">
         <button className={button} onClick={onClose}>← Back</button>
         <b className="mr-4">Floor plan designer</b>
         <input className="border border-neutral-300 px-2 py-1.5" value={name} maxLength={80} aria-label="Plan name" onChange={(e) => setName(e.target.value)} />
@@ -185,7 +185,7 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
         <div ref={area} className="relative min-w-0 flex-1 bg-white">
           {three ? (
             <svg viewBox={fit3d} className="absolute inset-0 h-full w-full" role="img" aria-label="3D view of the plan">
-              {rooms.map((r, i) => <polygon key={i} fill="#d9b98c" points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
+              {rooms.map((r, i) => <polygon key={i} fill={tint(r.name)} points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
               {faces.map((f, i) => <polygon key={i} points={f.points} fill={f.fill} stroke="#222" strokeWidth="0.025" />)}
               {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
             </svg>
@@ -196,9 +196,7 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
               <rect x={view.x} y={view.y} width={view.w} height={vh} fill="url(#grid)" />
               {rooms.map((r, i) => (
                 <g key={i}>
-                  <rect data-i={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={i === picked ? "#e8501f33" : "#d9b98c55"} stroke="#111" strokeWidth="0.12" />
-                  <text x={r.x + r.w / 2} y={r.y + r.h / 2} fontSize="0.32" textAnchor="middle" pointerEvents="none">{r.name}
-                    <tspan x={r.x + r.w / 2} dy="0.45">{r.w} × {r.h} m</tspan></text>
+                  <rect data-i={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={i === picked ? "#ffc4ad" : tint(r.name)} stroke="#111" strokeWidth="0.12" />
                 </g>
               ))}
               <g pointerEvents="none">
@@ -209,6 +207,12 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
                     <path d={a[1] === b[1] ? `M${a} v0.9 A0.9 0.9 0 0 0 ${b}` : `M${a} h0.9 A0.9 0.9 0 0 1 ${b}`} />
                   </g>
                 ) : <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#4aa3df" strokeWidth="0.14" />)}
+              </g>
+              <g textAnchor="middle" pointerEvents="none" stroke="#fff" strokeWidth="0.1" paintOrder="stroke" strokeLinejoin="round">
+                {rooms.map((r, i) => (
+                  <text key={i} x={r.x + r.w / 2} y={r.y + r.h / 2} fontSize="0.32" fontWeight="600">{r.name}
+                    <tspan x={r.x + r.w / 2} dy="0.42" fontSize="0.26" fontWeight="400">{r.w} × {r.h} m</tspan></text>
+                ))}
               </g>
               <g fontSize={font} fill="#555" pointerEvents="none">
                 <rect x={view.x} y={view.y} width={view.w} height={font * 2} fill="#f0f0ec" />

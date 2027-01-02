@@ -49,19 +49,19 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col lg:h-screen">
-      <header className="flex flex-wrap items-center gap-x-8 gap-y-2 border-b-4 border-[#e8501f] bg-white px-4 py-3 text-neutral-900">
-        <h1 className="text-lg font-semibold">NIRMITA AI</h1>
-        {stats.map(([label, value]) => <span key={label}>{label} <b>{value}</b></span>)}
+      <header className="flex flex-wrap items-center gap-x-8 gap-y-2 border-b-4 border-[#e8501f] bg-neutral-950 px-4 py-3 text-white">
+        <h1 className="text-xl font-bold">NIRMITA <span className="text-[#ff6a35]">AI</span></h1>
+        {stats.map(([label, value]) => <span key={label} className="border-l-2 border-[#ff6a35] pl-2 text-xs text-neutral-400">{label}<b className="display block text-lg leading-tight text-white">{value}</b></span>)}
         <div className="flex gap-px border border-neutral-900 bg-neutral-900">
           {["Design", "Drawing", "Analytics", "Assistant", "Compare", "Impact", "Documents"].map((v) => (
             <button key={v} aria-pressed={view === v} onClick={() => setView(v)}
-              className={`px-3 py-1 ${view === v ? "bg-neutral-900 text-white" : "bg-white"}`}>{v}</button>
+              className={`px-3 py-1.5 ${view === v ? "bg-[#ff6a35] font-semibold text-black" : "bg-white text-neutral-900"}`}>{v}</button>
           ))}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <input className="w-36 border border-neutral-400 bg-white px-2 py-1" value={project}
+          <input className="w-36 border border-neutral-400 bg-white px-2 py-1 text-neutral-900" value={project}
             maxLength={100} onChange={(e) => setProject(e.target.value)} aria-label="Project name" />
-          <label className="cursor-pointer bg-neutral-900 px-3 py-1.5 text-white focus-within:outline-2">
+          <label className="cursor-pointer bg-[#ff6a35] px-3 py-1.5 font-semibold text-black focus-within:outline-2">
             {busy ? "Working…" : "Upload DXF"}
             <input type="file" accept=".dxf" className="sr-only" disabled={busy || !project.trim()}
               onChange={(e) => {
@@ -80,7 +80,7 @@ export default function App() {
         <nav className="overflow-auto border-r border-neutral-300">
           {drawings.map((d) => (
             <button key={d.version_id} disabled={busy} onClick={() => run(() => show(d))}
-              className={`block w-full border-b border-neutral-300 px-3 py-2 text-left ${open?.drawing.version_id === d.version_id ? "bg-neutral-900 text-white" : ""}`}>
+              className={`block w-full border-b border-neutral-300 px-3 py-2 text-left ${open?.drawing.version_id === d.version_id ? "border-l-4 border-l-[#e8501f] bg-white font-semibold" : ""}`}>
               {d.file_name}<br /><small>Version {d.version}, project {d.project_id}</small>
             </button>
           ))}

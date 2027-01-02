@@ -146,7 +146,7 @@ def layout(brief: Brief, scale: float) -> list[dict]:
 
 def generate(idea: str) -> dict:
     brief, source = read_idea(idea)
-    options, notes = [], ["Concept layouts only: no doors, windows, structure or building rules."]
+    options, notes = [], ["Concept layouts. Doors, windows and furniture are illustrative and not saved in the DXF. Structure and building rules are not checked."]
     for label, scale in (("Compact", 0.85), ("Standard", 1.0), ("Spacious", 1.2)):
         rooms = layout(brief, scale)
         width = max(r["x"] + r["w"] for r in rooms) - 1
