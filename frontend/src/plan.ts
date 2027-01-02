@@ -65,8 +65,9 @@ export function furniture(r: Named): Item[] {
     if (w > 0.15 && h > 0.15) items.push({ x: r.x + 0.15 + fx * (r.w - 0.3 - w), y: r.y + 0.15 + fy * (r.h - 0.3 - h), w, h, z, color });
   };
   const grid = (w: number, h: number, gap: number, color: string) => {
-    const cols = Math.min(5, Math.floor(r.w / (w + gap))), rows = Math.min(4, Math.floor(r.h / (h + gap)));
-    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) put((i + 0.5) / cols, (j + 0.5) / rows, w, h, 0.4, color);
+    const limit = Number(/\((\d+)\)/.exec(r.name)?.[1] ?? 20); // "(95)" in the name means 95 desks
+    const cols = Math.max(1, Math.floor(r.w / (w + gap))), rows = Math.floor(r.h / (h + gap));
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) if (j * cols + i < limit) put((i + 0.5) / cols, (j + 0.5) / rows, w, h, 0.4, color);
   };
   const n = r.name;
   if (/BED/.test(n)) { put(0.5, 0, 1.6, 2, 0.4, "#8fa9c4"); put(0, 1, 1.4, 0.6, 0.9, "#8a6a4a"); }

@@ -14,17 +14,23 @@ AREAS = {"living": 18, "dining": 10, "kitchen": 9, "bedroom": 12, "bath": 4.5, "
          "pooja": 4, "balcony": 6, "parking": 15, "utility": 4, "garden": 16}
 
 
-KINDS = {"office": r"office space|office for|coworking|\d+\s*(?:desk|employee|staff)|^\s*(?:an? )?office",
+KINDS = {"office": r"office space|office for|coworking|\d+\s*(?:desk|employe|staff)|cabins?|workstation|^\s*(?:an? )?office",
          "restaurant": r"restaurant|cafe|café|hotel", "shop": r"shop|store front|retail|showroom",
          "clinic": r"clinic|hospital|dental"}
 
 
-def commercial(kind: str, n: int) -> tuple[list, list]:
+def commercial(kind: str, n: int, cabins: int = 0, meeting: int = 0, extras: tuple = ()) -> tuple[list, list]:
     """Public rooms and service rooms as (name, area)."""
     toilets = [("TOILET 1", 3.5), ("TOILET 2", 3.5)]
     if kind == "office":
-        return ([("RECEPTION", 10), ("OPEN OFFICE", (n or 12) * 4.5), ("MEETING", 14)],
-                [("CABIN 1", 9), ("CABIN 2", 9), ("PANTRY", 7)] + toilets)
+        people, cabins = n or 12, cabins or 2
+        desks = max(people - cabins, 1)
+        front = [("RECEPTION", 10 + people * 0.1), ("MEETING", max((meeting or 8) * 1.8, 12)),
+                 (f"OPEN OFFICE ({desks})", desks * 4.5)]
+        back = [(f"CABIN {i + 1}", 9) for i in range(cabins)] + [("PANTRY", max(7, people * 0.25))]
+        back += [("SERVER", 7)] if "server" in extras else []
+        back += [(f"TOILET {i + 1}", 3.5) for i in range(max(2, -(-people // 25)))]
+        return front, back
     if kind == "restaurant":
         dining = (n or 30) * 1.4
         return ([("RECEPTION", 7), ("DINING", dining)],
@@ -37,7 +43,9 @@ def commercial(kind: str, n: int) -> tuple[list, list]:
 
 class Brief(BaseModel):
     kind: str = "home"
-    count: int = Field(0, ge=0, le=100)
+    count: int = Field(0, ge=0, le=300)
+    cabins: int = Field(0, ge=0, le=20)
+    meeting: int = Field(0, ge=0, le=60)
     bedrooms: int = Field(2, ge=0, le=6)
     bathrooms: int = Field(1, ge=1, le=6)
     extras: list[str] = []
@@ -53,10 +61,22 @@ def from_rules(idea: str) -> Brief:
     bedrooms = min(int(beds[1]), 6) if beds else 0 if re.search(r"studio|1\s*rk", text) else 2
     baths = re.search(r"(\d+)\s*(?:bath|toilet|washroom)", text)
     kind = next((k for k, pattern in KINDS.items() if re.search(pattern, text)), "home")
-    count = re.search(r"(\d+)\s*(?:desk|employee|staff|people|seat|cover|doctor|consult)", text)
-    brief = Brief(kind=kind, count=min(int(count[1]), 100) if count else 0, bedrooms=bedrooms,
+    # The meeting room's capacity is taken out first, so it is not read as the head count
+    people = r"(?:employe+s?|desks?|staff|people|persons?|seats?|seaters?|covers?|workstations?|doctors?|consult\w*)"
+    meeting = re.search(rf"(?:meeting|conference)(?:\s*room)?\s*(?:of|for)\s*(\d+)(?:\s*{people})?"
+                        rf"|(\d+)\s*-?\s*{people}\s*(?:meeting|conference)", text)
+    rest = text.replace(meeting[0], " ") if meeting else text
+    counts = [int(x) for x in re.findall(rf"(\d+)\s*{people}", rest)]
+    cabins = re.search(r"(\d+)\s*cabins?", rest)
+    if "server" in text:
+        extra_server = ["server"]
+    else:
+        extra_server = []
+    brief = Brief(kind=kind, count=min(max(counts), 300) if counts else 0,
+                  cabins=min(int(cabins[1]), 20) if cabins else 0,
+                  meeting=min(int(meeting[1] or meeting[2]), 60) if meeting else 0, bedrooms=bedrooms,
                   bathrooms=min(max(int(baths[1]), 1), 6) if baths else max(1, bedrooms - 1),
-                  extras=[k for k, pattern in EXTRAS.items() if re.search(pattern, text)])
+                  extras=[k for k, pattern in EXTRAS.items() if re.search(pattern, text)] + extra_server)
     plot = re.search(r"(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(ft|feet|m\b)?", text)
     if plot:
         a, b = float(plot[1]), float(plot[2])
@@ -71,7 +91,7 @@ def read_idea(idea: str) -> tuple[Brief, str]:
     key = os.getenv("GEMINI_API_KEY")
     if key:
         ask = ("Extract house requirements as JSON with keys kind (home, office, restaurant, shop or "
-               f"clinic), count (desks, seats or consulting rooms), bedrooms, bathrooms, extras (only from "
+               f"clinic), count (total employees, seats or consulting rooms), cabins, meeting (meeting room capacity), bedrooms, bathrooms, extras (only from "
                f"{list(EXTRAS)}), plot_width_m, plot_depth_m (metres or null). Request: {idea}")
         try:
             res = httpx.post(URL.format(MODEL), timeout=30, headers={"x-goog-api-key": key},
@@ -96,7 +116,7 @@ def layout(brief: Brief, scale: float) -> list[dict]:
     service = [item(f"BATH {i + 1}", "bath") for i in range(brief.bathrooms)]
     service += [item(x.upper(), x) for x in ("study", "pooja", "utility") if x in brief.extras]
     if brief.kind != "home":
-        front, service = commercial(brief.kind, brief.count)
+        front, service = commercial(brief.kind, brief.count, brief.cabins, brief.meeting, tuple(brief.extras))
         front = [(name, a * scale) for name, a in front]
         service = [(name, a * scale) for name, a in service]
         beds = []
@@ -158,6 +178,8 @@ def generate(idea: str) -> dict:
     understood = f"{brief.bedrooms} bedrooms, {brief.bathrooms} bathrooms"
     if brief.kind != "home":
         understood = f"{brief.kind}" + (f" for {brief.count}" if brief.count else "")
+        understood += f", {brief.cabins} cabins" if brief.cabins else ""
+        understood += f", meeting room for {brief.meeting}" if brief.meeting else ""
     elif brief.extras:
         understood += ", " + ", ".join(brief.extras)
     if brief.plot_width_m:

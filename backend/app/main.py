@@ -14,6 +14,7 @@ from .api.phase5 import router as phase5_router
 from .api.reports import router as report_router
 from .api.impact import router as impact_router
 from .api.designs import router as design_router
+from .api.quote import router as quote_router
 from .db import Base, engine
 
 Base.metadata.create_all(engine)  # migrations arrive when the schema first changes
@@ -24,6 +25,7 @@ app.include_router(router)
 app.include_router(report_router)
 app.include_router(impact_router)
 app.include_router(design_router)
+app.include_router(quote_router)
 
 
 @app.middleware("http")

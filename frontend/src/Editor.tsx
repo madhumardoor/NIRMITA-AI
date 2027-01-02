@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import Extras from "./Extras";
 import { furniture, openings, tint } from "./plan";
 
 interface Room { name: string; x: number; y: number; w: number; h: number }
@@ -168,7 +169,8 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
   const turn = (x: number, y: number): [number, number] => [x * cos - y * sin, x * sin + y * cos];
   const iso3 = (x: number, y: number, z = 0) => iso(...turn(x, y), z);
   const depth = (x: number, y: number) => { const [u, v] = turn(x, y); return u + v; };
-  const gaps = openings(rooms);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const gaps = openings(rooms).filter((g) => !hidden.includes(`${g.a}|${g.b}`));
   const items = rooms.flatMap(furniture);
   const flat = (a: number[], b: number[], low: number, high: number) => [iso3(a[0], a[1], low), iso3(b[0], b[1], low), iso3(b[0], b[1], high), iso3(a[0], a[1], high)].join(" ");
   const faces = [
@@ -238,6 +240,10 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
                   </g>
                 ) : <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#4aa3df" strokeWidth="0.14" />)}
               </g>
+              {tool === "select" && gaps.map(({ a, b }) => (
+                <line key={`${a}|${b}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="transparent" strokeWidth="0.35" className="cursor-pointer"
+                  onPointerDown={(e) => { e.stopPropagation(); setHidden((h) => [...h, `${a}|${b}`]); }}><title>Click to remove</title></line>
+              ))}
               <g textAnchor="middle" pointerEvents="none" stroke="#fff" strokeWidth="0.1" paintOrder="stroke" strokeLinejoin="round">
                 {rooms.map((r, i) => (
                   <text key={i} x={r.x + r.w / 2} y={r.y + r.h / 2} fontSize="0.32" fontWeight="600">{r.name}
@@ -269,6 +275,8 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
             {plans.options.map((o) => <button key={o.label} className={`${button} mb-1 w-full`} onClick={() => apply(o.rooms)}>{o.label}, {o.area} m²{o.fits === false && " (exceeds plot)"}</button>)}
             {plans.notes.map((n) => <p key={n} className="text-xs text-amber-800">{n}</p>)}
           </div>}
+          {hidden.length > 0 && <button className={`${button} mb-2 w-full`} onClick={() => setHidden([])}>Restore doors and windows</button>}
+          <Extras rooms={rooms} onOpen={apply} />
           <h2 className="mb-1 font-semibold">Templates</h2>
           {Object.entries(TEMPLATES).map(([label, t]) => <button key={label} className={`${button} mb-1 w-full`} onClick={() => replace(t)}>{label}</button>)}
           <button className={`${button} w-full`} disabled={!rooms.length} onClick={() => replace([])}>Clear plan</button>

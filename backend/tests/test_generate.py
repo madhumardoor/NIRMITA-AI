@@ -27,7 +27,7 @@ def test_commercial_and_garden(monkeypatch):
                        ("retail shop", "SALES FLOOR"), ("dental clinic", "WAITING"),
                        ("2bhk with garden", "GARDEN")):
         names = [r["name"] for r in generate(idea)["options"][1]["rooms"]]
-        assert room in names, idea
+        assert any(n.startswith(room) for n in names), idea
 
 
 def test_commercial_rooms_are_not_thin_strips(monkeypatch):
@@ -36,3 +36,11 @@ def test_commercial_rooms_are_not_thin_strips(monkeypatch):
         for r in generate(idea)["options"][1]["rooms"]:
             if r["name"] != "PASSAGE":
                 assert max(r["w"], r["h"]) / min(r["w"], r["h"]) < 3.6, (idea, r)
+
+
+def test_large_office_brief(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    result = generate("100 employes , pantry, 5 cabins, one meeting room of 10 employees")
+    assert result["understood"] == "office for 100, 5 cabins, meeting room for 10"
+    names = [r["name"] for r in result["options"][1]["rooms"]]
+    assert "OPEN OFFICE (95)" in names and "CABIN 5" in names
