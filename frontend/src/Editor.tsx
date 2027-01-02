@@ -31,6 +31,7 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
   const [rooms, setRooms] = useState<Room[]>(saved);
   const [past, setPast] = useState<Room[][]>([]);
   const [picked, setPicked] = useState(-1);
+  const [angle, setAngle] = useState(0);
   const [tool, setTool] = useState<"select" | "room">("select");
   const [three, setThree] = useState(false);
   const [view, setView] = useState({ x: -1.5, y: -1.5, w: 22 });
@@ -136,6 +137,26 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
     a.href = URL.createObjectURL(file); a.download = file.name; a.click();
   }
 
+  function exportPng() { // saves whatever is on screen, 2D or 3D
+    const svg = area.current!.querySelector("svg")!;
+    const width = svg.clientWidth * 2, height = svg.clientHeight * 2;
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute("width", String(width));
+    copy.setAttribute("height", String(height));
+    copy.setAttribute("font-family", "sans-serif");
+    const image = new Image();
+    image.onload = () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width, height });
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0);
+      Object.assign(document.createElement("a"), { href: canvas.toDataURL("image/png"), download: `${name.trim() || "my-plan"}.png` }).click();
+    };
+    image.onerror = () => setError("Could not create the PNG.");
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+  }
+
   const sel = rooms[picked];
   const button = "border border-neutral-300 bg-white px-3 py-1.5 hover:border-neutral-900 disabled:opacity-40";
   const side = (on: boolean) => `w-full px-1 py-3 text-xs disabled:opacity-30 ${on ? "bg-[#e8501f] font-semibold text-black" : "hover:bg-neutral-700"}`;
@@ -143,22 +164,30 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
     const c = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
     return c.map((a, i) => [a, c[(i + 1) % 4]]);
   }).sort((a, b) => a[0][0] + a[0][1] + a[1][0] + a[1][1] - (b[0][0] + b[0][1] + b[1][0] + b[1][1]));
+  const cos = Math.cos((angle * Math.PI) / 180), sin = Math.sin((angle * Math.PI) / 180);
+  const turn = (x: number, y: number): [number, number] => [x * cos - y * sin, x * sin + y * cos];
+  const iso3 = (x: number, y: number, z = 0) => iso(...turn(x, y), z);
+  const depth = (x: number, y: number) => { const [u, v] = turn(x, y); return u + v; };
   const gaps = openings(rooms);
   const items = rooms.flatMap(furniture);
-  const flat = (a: number[], b: number[], low: number, high: number) => [iso(a[0], a[1], low), iso(b[0], b[1], low), iso(b[0], b[1], high), iso(a[0], a[1], high)].join(" ");
+  const flat = (a: number[], b: number[], low: number, high: number) => [iso3(a[0], a[1], low), iso3(b[0], b[1], low), iso3(b[0], b[1], high), iso3(a[0], a[1], high)].join(" ");
   const faces = [
-    ...walls.map(([a, b]) => ({ d: (a[0] + a[1] + b[0] + b[1]) / 2, points: flat(a, b, 0, 1.2), fill: a[1] === b[1] ? "#ffffffaa" : "#c9c9c4aa" })),
-    ...gaps.map(({ a, b, door }) => ({ d: (a[0] + a[1] + b[0] + b[1]) / 2 + 0.01, points: flat(a, b, door ? 0 : 0.4, door ? 1 : 0.95), fill: door ? "#7a5230" : "#8cc8ee" })),
+    ...walls.map(([a, b]) => ({ d: (depth(a[0], a[1]) + depth(b[0], b[1])) / 2, points: flat(a, b, 0, 1.2), fill: a[1] === b[1] ? "#ffffffaa" : "#c9c9c4aa" })),
+    ...gaps.map(({ a, b, door }) => ({ d: (depth(a[0], a[1]) + depth(b[0], b[1])) / 2 + 0.01, points: flat(a, b, door ? 0 : 0.4, door ? 1 : 0.95), fill: door ? "#7a5230" : "#8cc8ee" })),
     ...items.flatMap((f) => {
-      const d = f.x + f.y + (f.w + f.h) / 2, x2 = f.x + f.w, y2 = f.y + f.h;
+      const x2 = f.x + f.w, y2 = f.y + f.h, d = depth(f.x + f.w / 2, f.y + f.h / 2);
+      const c: [number, number][] = [[f.x, f.y], [x2, f.y], [x2, y2], [f.x, y2]];
       return [
-        { d, points: flat([f.x, y2], [x2, y2], 0, f.z), fill: f.color },
-        { d, points: flat([x2, f.y], [x2, y2], 0, f.z), fill: f.color },
-        { d: d + 0.001, points: [iso(f.x, f.y, f.z), iso(x2, f.y, f.z), iso(x2, y2, f.z), iso(f.x, y2, f.z)].join(" "), fill: f.color }];
+        ...c.map((from, i) => {
+          const to = c[(i + 1) % 4];
+          return { d: d + (depth(...from) + depth(...to)) * 1e-5 - 2e-5 * depth(f.x, f.y), points: flat(from, to, 0, f.z), fill: f.color };
+        }),
+        { d: d + 0.01, points: c.map(([x, y]) => iso3(x, y, f.z)).join(" "), fill: f.color }];
     }),
   ].sort((a, b) => a.d - b.d);
   const spots = rooms.flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]);
-  const us = spots.map((p) => (p[0] - p[1]) * 0.866), vs = spots.map((p) => (p[0] + p[1]) * 0.5);
+  const turned = spots.map((p) => turn(p[0], p[1]));
+  const us = turned.map((p) => (p[0] - p[1]) * 0.866), vs = turned.map((p) => (p[0] + p[1]) * 0.5);
   const fit3d = spots.length ? `${Math.min(...us) - 1} ${Math.min(...vs) - 2} ${Math.max(...us) - Math.min(...us) + 2} ${Math.max(...vs) - Math.min(...vs) + 3}` : "0 0 20 14";
   const vh = view.w * ratio, step = view.w > 40 ? 5 : 1, font = view.w * 0.011;
   const ticks = (from: number, size: number) => Array.from({ length: Math.ceil(size / step) + 1 }, (_, i) => (Math.ceil(from / step) + i) * step);
@@ -170,6 +199,7 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
         <b className="mr-4">Floor plan designer</b>
         <input className="border border-neutral-300 px-2 py-1.5" value={name} maxLength={80} aria-label="Plan name" onChange={(e) => setName(e.target.value)} />
         <span className="ml-auto">{rooms.length} rooms, {rooms.reduce((n, r) => n + r.w * r.h, 0).toFixed(2)} m²</span>
+        <button className={button} disabled={!rooms.length} onClick={exportPng}>Download PNG</button>
         <button className={button} disabled={!rooms.length} onClick={() => exportDxf(true)}>Download DXF</button>
         <button className="bg-neutral-900 px-4 py-1.5 text-white disabled:opacity-40" disabled={!rooms.length} onClick={() => exportDxf(false)}>Save to project</button>
       </header>
@@ -185,9 +215,9 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
         <div ref={area} className="relative min-w-0 flex-1 bg-white">
           {three ? (
             <svg viewBox={fit3d} className="absolute inset-0 h-full w-full" role="img" aria-label="3D view of the plan">
-              {rooms.map((r, i) => <polygon key={i} fill={tint(r.name)} points={[iso(r.x, r.y), iso(r.x + r.w, r.y), iso(r.x + r.w, r.y + r.h), iso(r.x, r.y + r.h)].join(" ")} />)}
+              {rooms.map((r, i) => <polygon key={i} fill={tint(r.name)} points={[iso3(r.x, r.y), iso3(r.x + r.w, r.y), iso3(r.x + r.w, r.y + r.h), iso3(r.x, r.y + r.h)].join(" ")} />)}
               {faces.map((f, i) => <polygon key={i} points={f.points} fill={f.fill} stroke="#222" strokeWidth="0.025" />)}
-              {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
+              {rooms.map((r, i) => <text key={i} fontSize="0.4" textAnchor="middle" transform={`translate(${iso3(r.x + r.w / 2, r.y + r.h / 2)})`}>{r.name}</text>)}
             </svg>
           ) : (
             <svg viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} className={`absolute inset-0 h-full w-full touch-none select-none ${tool === "room" ? "cursor-crosshair" : "cursor-grab"}`}
@@ -222,6 +252,8 @@ export default function Editor({ onSave, onClose }: { onSave: (file: File) => vo
               </g>
             </svg>
           )}
+          {three && <label className="absolute bottom-3 right-3 flex items-center gap-2 border border-neutral-900 bg-white px-3 py-2">Rotate
+            <input type="range" min="0" max="360" step="5" value={angle} onChange={(e) => setAngle(Number(e.target.value))} />{angle}°</label>}
           {!three && <div className="absolute bottom-3 right-3 flex gap-1">
             <button className={button} aria-label="Zoom in" onClick={() => zoom(1 / 1.25)}>+</button>
             <button className={button} aria-label="Zoom out" onClick={() => zoom(1.25)}>−</button>
