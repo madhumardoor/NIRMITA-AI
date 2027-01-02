@@ -12,6 +12,9 @@ NIRMITA AI reads DXF drawings and turns them into searchable data: layers, geome
 ### Room analytics and reports
 ![Room analytics](docs/analytics.png)
 
+### 3D floor plan designer
+![3D office plan](docs/designer-3d.png)
+
 ## Features
 
 - **DXF processing:** validation, versioned uploads and entity extraction into SQLite
